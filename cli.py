@@ -113,6 +113,7 @@ def decision(args):
     return call("decision", {
         "job_id": str(args.id), "draft_digest": args.digest,
         "decision": args.command, "teacher": args.teacher, "comment": args.comment,
+        "recipients": getattr(args, "to", None) or [],
     }, "TEACHER_TOKEN")
 
 
@@ -157,6 +158,9 @@ def main():
             sub.add_argument("--digest", required=True)
             sub.add_argument("--teacher", required=True)
             sub.add_argument("--comment", default="")
+        if command == "approve":
+            sub.add_argument("--to", action="append", metavar="EMAIL",
+                             help="Recipient address. Repeat to send to more than one person.")
         if command == "export":
             sub.add_argument("output")
     args = parser.parse_args()

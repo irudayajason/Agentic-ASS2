@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import ValidationError
 
 from . import storage
+from .agents import provider_issue, provider_name
 from .models import (
     MAX_BATCH_BYTES, MAX_FILE_BYTES, Decision, GenerationSpec, StoredGeneration, StoredUpload,
 )
@@ -61,6 +62,9 @@ def open_job(job_id):
 
 def start_job(job_id, retry=False):
     try:
+        issue = provider_issue()
+        if issue:
+            raise HTTPException(503, issue)
         command = {"upload_job_id": str(job_id)}
         if retry:
             command["retry"] = True
@@ -121,6 +125,10 @@ def home():
 def settings():
     return {
         "recipient": os.getenv("MAIL_TO"),
+        "sender": os.getenv("MAIL_FROM"),
+        "mail_mode": os.getenv("RECEIPT_PROVIDER", "mailpit"),
+        "provider": provider_name(),
+        "generation_issue": provider_issue(),
         "inbox_url": (os.getenv("STUDYQUIZ_INBOX_URL")
                       if os.getenv("RECEIPT_PROVIDER", "mailpit") == "mailpit" else None),
     }

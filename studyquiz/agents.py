@@ -1,5 +1,6 @@
 import json
 import os
+from urllib.parse import urlsplit
 
 from crewai import Agent, Crew, Process, Task
 from crewai.llms.providers.openai.completion import OpenAICompletion
@@ -13,15 +14,60 @@ SOURCE_RULES = (
 )
 
 
+SARVAM_BASE_URL = "https://api.sarvam.ai/v2"
+
+
+def provider_name():
+    host = urlsplit(os.getenv("LLM_BASE_URL") or SARVAM_BASE_URL).hostname
+    if host == "api.sarvam.ai":
+        return "Sarvam AI"
+    if host in {"localhost", "127.0.0.1", "host.docker.internal", "ollama"}:
+        return "Local model"
+    return "Configured model"
+
+
+def provider_key():
+    key = os.getenv("LLM_API_KEY", "").strip()
+    if provider_name() == "Sarvam AI":
+        return key or os.getenv("SARVAM_API_KEY", "").strip()
+    return key or ("ollama" if provider_name() == "Local model" else "")
+
+
+def provider_issue():
+    if not provider_key():
+        return f"Set LLM_API_KEY in the local .env for {provider_name()}, then restart the app and reviewer."
+    try:
+        if int(os.getenv("LLM_MAX_TOKENS", "4096")) < 1:
+            raise ValueError
+    except ValueError:
+        return "Set LLM_MAX_TOKENS to a positive integer in .env, then restart the app and reviewer."
+    return None
+
+
+def llm_settings():
+    base_url = os.getenv("LLM_BASE_URL") or SARVAM_BASE_URL
+    model = os.getenv("LLM_MODEL", "sarvam-105b").removeprefix("openai/")
+    is_sarvam = provider_name() == "Sarvam AI"
+    effort = os.getenv("LLM_REASONING_EFFORT") or ("none" if is_sarvam else "")
+    extra = {}
+    if effort:
+        # Sarvam-105B requires an explicit JSON null to disable its default reasoning.
+        extra["reasoning_effort"] = None if is_sarvam and model == "sarvam-105b" and effort == "none" else effort
+    return {
+        "model": model,
+        "base_url": base_url,
+        "api_key": provider_key(),
+        "max_tokens": int(os.getenv("LLM_MAX_TOKENS", "4096")),
+        "additional_params": extra,
+    }
+
+
 def agent(role, goal):
     model = OpenAICompletion(
-        model=os.getenv("LLM_MODEL", "qwen2.5:7b").removeprefix("openai/"),
-        base_url=os.getenv("LLM_BASE_URL", "http://localhost:11434/v1"),
-        api_key=os.getenv("LLM_API_KEY", "ollama"),
         temperature=0,
-        timeout=165,
-        max_retries=0,
-        max_tokens=1600,
+        timeout=90,
+        max_retries=1,
+        **llm_settings(),
     )
     return Agent(role=role, goal=goal, backstory=SOURCE_RULES, llm=model,
                  allow_delegation=False, max_iter=3, max_retry_limit=0)

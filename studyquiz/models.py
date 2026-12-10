@@ -1,7 +1,9 @@
+from email.errors import HeaderParseError
+from email.headerregistry import Address
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from typing_extensions import Annotated
 
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
@@ -47,12 +49,34 @@ class StartGeneration(StrictModel):
     retry: bool = False
 
 
+def normalize_recipients(values: list[str]) -> list[str]:
+    unique = {}
+    for value in values:
+        email = value.strip()
+        try:
+            if not email or len(email) > 254 or not email.isascii() or any(ch.isspace() for ch in email):
+                raise ValueError
+            address = Address(addr_spec=email)
+            if not address.username or not address.domain:
+                raise ValueError
+        except (ValueError, HeaderParseError) as exc:
+            raise ValueError("Enter valid email addresses, separated by commas.") from exc
+        unique.setdefault(address.addr_spec.casefold(), address.addr_spec)
+    return list(unique.values())
+
+
 class Decision(StrictModel):
     job_id: UUID
     draft_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
     decision: Literal["approve", "reject"]
     teacher: str = Field(min_length=1, max_length=100, pattern=r"^[^\x00-\x1f\x7f]+$")
     comment: str = Field(default="", max_length=1000)
+    recipients: list[str] = Field(default_factory=list)
+
+    @field_validator("recipients")
+    @classmethod
+    def validate_recipients(cls, values: list[str]) -> list[str]:
+        return normalize_recipients(values)
 
 
 class Passage(StrictModel):

@@ -113,7 +113,10 @@ class ApprovalAndReceiptTests(unittest.TestCase):
         generation = request()
         identifier = str(generation.request_id)
         result = storage.snapshot({"request": generation})
-        with tempfile.TemporaryDirectory() as path, patch.dict(os.environ, {"STUDY_DB": f"{path}/test.sqlite"}):
+        with tempfile.TemporaryDirectory() as path, patch.dict(os.environ, {
+            "STUDY_DB": f"{path}/test.sqlite", "MAIL_FROM": "sender@example.test",
+            "MAIL_TO": "test@example.test",
+        }):
             storage.initialize()
             storage.enqueue(generation)
             storage.claim()

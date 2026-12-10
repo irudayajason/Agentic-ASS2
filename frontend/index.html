@@ -7,128 +7,201 @@
   <title>StudyQuiz</title>
   <link rel="icon" href="/assets/studyquiz.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/app.css">
+  <script>try{const t=localStorage.getItem("sq-theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
   <script type="module" src="/assets/app.js"></script>
 </head>
 <body>
   <a class="skip" href="#content">Skip to content</a>
+
+  <div class="aurora" aria-hidden="true">
+    <span class="orb orb-a"></span><span class="orb orb-b"></span><span class="orb orb-c"></span>
+    <div class="grain"></div>
+  </div>
+  <div class="cursor-glow" aria-hidden="true"></div>
+
   <header class="topbar">
-    <a href="/" class="brand"><span class="brand-mark" aria-hidden="true"></span>StudyQuiz</a>
-    <a class="button secondary" id="inbox" hidden target="_blank" rel="noopener">Test inbox ↗</a>
+    <a href="/" class="brand" id="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>StudyQuiz</a>
+    <span class="engine-pill" id="engine" hidden><span class="pulse-dot" aria-hidden="true"></span><span id="engine-label"></span></span>
   </header>
-  <div class="frame">
-    <aside aria-label="Workspace">
-      <a href="/" class="new-link" id="new-study">＋ New study guide</a>
-      <details id="history-section" open>
-        <summary>Recent guides</summary>
-        <nav id="history" aria-label="Recent guides"><p class="muted">Loading guides…</p></nav>
-      </details>
-    </aside>
-    <main class="sheet" id="content">
-      <div id="workspace">
-        <header class="page-header">
-          <h1>New study guide</h1>
-          <p>Turn course material into cited notes and a short-answer quiz.</p>
-        </header>
-        <div class="workspace-grid">
-          <form id="generate">
-            <section aria-labelledby="source-title">
-              <h2 id="source-title">Course material</h2>
-              <label for="files" class="drop" id="dropzone">
-                <span class="upload-arrow" aria-hidden="true">↑</span>
-                <strong>Drop your files here or <span class="text-link">browse files</span></strong>
-                <span class="muted" id="file-help">PDF, Markdown or text · 50 MB per file · 100 MB total</span>
-                <input id="files" name="files" type="file" accept=".pdf,.md,.txt" multiple aria-describedby="file-help">
+
+  <!-- Floating nav bubble -->
+  <nav class="nav-bubble" aria-label="Primary">
+    <span class="nav-indicator" aria-hidden="true"></span>
+    <a href="/" class="nav-item" id="new-study" data-nav="create" aria-label="Create">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Create</span>
+    </a>
+    <button type="button" class="nav-item" id="open-history" data-nav="guides" aria-label="Guides" aria-expanded="false" aria-controls="history-drawer">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Guides</span>
+    </button>
+    <a class="nav-item" id="inbox" data-nav="inbox" aria-label="Inbox" hidden target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13l3-8h10l3 8v6H4zM4 13h5l1 2h4l1-2h5"/></svg><span>Inbox</span>
+    </a>
+    <button type="button" class="nav-item" id="theme-toggle" data-nav="theme" aria-label="Toggle colour theme">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><span>Theme</span>
+    </button>
+  </nav>
+
+  <!-- Guides drawer -->
+  <div class="scrim" id="scrim" hidden></div>
+  <aside class="drawer" id="history-drawer" aria-label="Recent guides" aria-hidden="true" inert>
+    <div class="drawer-head">
+      <h2>Recent guides</h2>
+      <button type="button" class="icon-btn" id="close-history" aria-label="Close recent guides">✕</button>
+    </div>
+    <details id="history-section" open>
+      <summary class="sr-only">Recent guides</summary>
+      <nav id="history" aria-label="Recent guides"><p class="muted">Loading guides…</p></nav>
+    </details>
+  </aside>
+
+  <main id="content" class="stage">
+    <div id="workspace">
+      <header class="hero">
+        <p class="eyebrow reveal">Cited notes · Verified quizzes · Teacher-approved</p>
+        <h1 class="kinetic" data-kinetic>Turn course files into a study guide.</h1>
+        <p class="lede reveal">Drop in your material, pick a topic, and get grounded notes plus a short-answer quiz — with citations to source pages or sections.</p>
+      </header>
+
+      <p class="message setup-message" id="generation-setup" role="status" hidden></p>
+      <div class="workspace-grid">
+        <form id="generate" class="card glass reveal tilt">
+          <section aria-labelledby="source-title">
+            <div class="step-label"><span class="step-num">01</span><h2 id="source-title">Course material</h2></div>
+            <label for="files" class="drop" id="dropzone">
+              <span class="drop-ring" aria-hidden="true"></span>
+              <span class="upload-arrow" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>
+              </span>
+              <strong>Drop files here or <span class="text-link">browse</span></strong>
+              <span class="muted" id="file-help">PDF, Markdown or text · 50 MB per file · 100 MB total</span>
+              <input id="files" name="files" type="file" accept=".pdf,.md,.txt" multiple aria-describedby="file-help">
+            </label>
+            <ul id="file-list" class="file-list" aria-label="Selected files"></ul>
+          </section>
+
+          <section aria-labelledby="quiz-title" class="quiz-setup">
+            <div class="step-label"><span class="step-num">02</span><h2 id="quiz-title">Quiz settings</h2></div>
+            <div class="form-row">
+              <label for="topic" class="field">
+                <input id="topic" name="topic" placeholder=" " maxlength="600" required>
+                <span>Topic — e.g. Plant transport</span>
               </label>
-              <ul id="file-list" class="file-list" aria-label="Selected files"></ul>
-            </section>
-            <section aria-labelledby="quiz-title" class="quiz-setup">
-              <h2 id="quiz-title">Quiz settings</h2>
-              <div class="form-row">
-                <label for="topic">Topic
-                  <input id="topic" name="topic" placeholder="e.g. Plant transport" maxlength="600" required>
-                </label>
-                <label for="question-count">Questions
-                  <input id="question-count" name="question_count" type="number" value="3" min="1" max="10" required>
-                </label>
+              <div class="field stepper">
+                <span class="stepper-label" id="qc-label">Questions</span>
+                <div class="stepper-box">
+                  <button type="button" class="step-btn" data-step="-1" aria-label="Fewer questions">−</button>
+                  <input id="question-count" name="question_count" type="number" value="3" min="1" max="10" required aria-labelledby="qc-label">
+                  <button type="button" class="step-btn" data-step="1" aria-label="More questions">+</button>
+                </div>
               </div>
-            </section>
-            <p class="message" id="submit-message" aria-live="polite" hidden></p>
-            <div class="form-actions">
-              <button class="primary" id="generate-button" type="submit">Generate study guide <span aria-hidden="true">→</span></button>
-            </div>
-          </form>
-          <div class="guide-rail">
-            <section class="example" aria-labelledby="example-title">
-              <h2 id="example-title">Try a course example</h2>
-              <div class="example-paper">
-                <div class="paper-heading"><span class="paper-mark" aria-hidden="true"></span>Plant transport</div>
-                <p>Water and minerals move through the xylem. Phloem carries sugars from sources to sinks.</p>
-                <span class="citation">plant-transport.md · Xylem and Phloem</span>
-              </div>
-              <button type="button" class="secondary" id="sample">Generate sample quiz <span aria-hidden="true">↗</span></button>
-            </section>
-            <section class="workflow-summary" aria-labelledby="flow-title">
-              <h2 id="flow-title">From upload to inbox</h2>
-              <ol>
-                <li>Find passages in your course files</li>
-                <li>Draft and verify notes and answers</li>
-                <li>Review and approve the exact draft</li>
-                <li>Send by email and verify receipt</li>
-              </ol>
-            </section>
-          </div>
-        </div>
-      </div>
-      <div id="job-view" hidden>
-        <header class="page-header job-header">
-          <div><a class="back-link" id="back" href="/">← New study guide</a><h1 id="job-title">Study guide</h1></div>
-          <button type="button" id="copy-link" class="secondary">Copy job link</button>
-        </header>
-        <p id="job-message" class="message" aria-live="polite" hidden></p>
-        <div class="job-grid">
-          <section class="job-content" aria-label="Study guide">
-            <div id="job-status" aria-live="polite"></div>
-            <button type="button" class="secondary" id="retry" hidden>Start generation</button>
-            <div id="results" hidden>
-              <nav class="tabs" aria-label="Guide sections">
-                <button type="button" data-tab="guide" aria-pressed="true">Study guide</button>
-                <button type="button" data-tab="sources" aria-pressed="false">Sources</button>
-                <button type="button" data-tab="review" aria-pressed="false">Accuracy review</button>
-              </nav>
-              <div id="sections"></div>
             </div>
           </section>
-          <aside class="job-rail" aria-label="Review and delivery">
-            <section aria-labelledby="approval-title">
-              <h2 id="approval-title">Teacher review</h2>
-              <p id="approval-status" class="muted"></p>
-              <form id="approval" hidden>
-                <label for="teacher">Teacher name
-                  <input id="teacher" name="teacher" maxlength="100" autocomplete="name" required>
-                </label>
-                <label for="token">Teacher access token
-                  <input id="token" type="password" autocomplete="off" required aria-describedby="token-help">
-                </label>
-                <p id="token-help" class="muted help">Use the value of <code>TEACHER_TOKEN</code> from your local <code>.env</code>.</p>
-                <label for="comment">Comment <span class="muted">(optional)</span>
-                  <textarea id="comment" name="comment" rows="2" maxlength="1000"></textarea>
-                </label>
-                <div class="approval-actions">
-                  <button class="primary" type="submit" value="approve">Approve and email</button>
-                  <button class="secondary" type="submit" value="reject">Reject draft</button>
-                </div>
-                <p id="approval-message" class="message" aria-live="polite" hidden></p>
-              </form>
-            </section>
-            <section aria-labelledby="delivery-title">
-              <h2 id="delivery-title">Email delivery</h2>
-              <p id="delivery-status" class="muted" aria-live="polite"></p>
-              <div id="delivery-links"></div>
-            </section>
-          </aside>
+
+          <p class="message" id="submit-message" aria-live="polite" hidden></p>
+          <div class="form-actions">
+            <button class="primary magnetic" id="generate-button" type="submit">
+              <span class="btn-label">Generate study guide</span><span class="btn-arrow" aria-hidden="true">→</span>
+            </button>
+          </div>
+        </form>
+
+        <div class="guide-rail">
+          <section class="card example reveal tilt" aria-labelledby="example-title">
+            <h2 id="example-title">Course example</h2>
+            <div class="example-paper">
+              <div class="paper-heading"><span class="paper-mark" aria-hidden="true"></span>Plant transport</div>
+              <p>Water and minerals move through the xylem. Phloem carries sugars from sources to sinks.</p>
+              <span class="citation">plant-transport.md · Xylem and Phloem</span>
+            </div>
+            <button type="button" class="secondary magnetic" id="sample">Generate sample quiz <span aria-hidden="true">↗</span></button>
+          </section>
+
+          <section class="card flow reveal" aria-labelledby="flow-title">
+            <h2 id="flow-title">From upload to inbox</h2>
+            <ol class="flow-list">
+              <li><span class="flow-dot"></span>Find passages in your course files</li>
+              <li><span class="flow-dot"></span>Draft and verify notes and answers</li>
+              <li><span class="flow-dot"></span>Review and approve the exact draft</li>
+              <li><span class="flow-dot"></span>Send by email and verify receipt</li>
+            </ol>
+          </section>
         </div>
       </div>
-    </main>
-  </div>
+    </div>
+
+    <div id="job-view" hidden>
+      <header class="job-header reveal">
+        <div>
+          <a class="back-link" id="back" href="/"><span aria-hidden="true">←</span> New study guide</a>
+          <h1 id="job-title">Study guide</h1>
+        </div>
+        <button type="button" id="copy-link" class="secondary magnetic">Copy job link</button>
+      </header>
+      <p id="job-message" class="message" aria-live="polite" hidden></p>
+
+      <ol class="pipeline reveal" id="pipeline" aria-label="Progress">
+        <li data-stage="indexing"><span class="node"></span><span class="pl-text">Read</span></li>
+        <li data-stage="drafting"><span class="node"></span><span class="pl-text">Draft</span></li>
+        <li data-stage="reviewing"><span class="node"></span><span class="pl-text">Verify</span></li>
+        <li data-stage="awaiting_teacher"><span class="node"></span><span class="pl-text">Review</span></li>
+        <li data-stage="approved"><span class="node"></span><span class="pl-text">Deliver</span></li>
+        <span class="pipeline-fill" aria-hidden="true"></span>
+      </ol>
+
+      <div class="job-grid">
+        <section class="card glass job-content reveal" aria-label="Study guide">
+          <div id="job-status" aria-live="polite"></div>
+          <button type="button" class="secondary magnetic" id="retry" hidden>Start generation</button>
+          <div id="results" hidden>
+            <nav class="tabs" aria-label="Guide sections">
+              <span class="tab-indicator" aria-hidden="true"></span>
+              <button type="button" data-tab="guide" aria-pressed="true">Study guide</button>
+              <button type="button" data-tab="sources" aria-pressed="false">Sources</button>
+              <button type="button" data-tab="review" aria-pressed="false">Accuracy review</button>
+            </nav>
+            <div id="sections"></div>
+          </div>
+        </section>
+
+        <aside class="job-rail" aria-label="Review and delivery">
+          <section class="card reveal" aria-labelledby="approval-title">
+            <h2 id="approval-title">Teacher review</h2>
+            <p id="approval-status" class="muted"></p>
+            <form id="approval" hidden>
+              <label for="teacher" class="field">
+                <input id="teacher" name="teacher" maxlength="100" autocomplete="name" placeholder=" " required>
+                <span>Teacher name</span>
+              </label>
+              <label for="token" class="field">
+                <input id="token" type="password" autocomplete="off" placeholder=" " required aria-describedby="token-help">
+                <span>Teacher access token</span>
+              </label>
+              <p id="token-help" class="muted help">Use the value of <code>TEACHER_TOKEN</code> from your local <code>.env</code>.</p>
+              <label for="comment" class="field">
+                <textarea id="comment" name="comment" rows="2" maxlength="1000" placeholder=" "></textarea>
+                <span>Comment (optional)</span>
+              </label>
+              <label for="recipients" class="field">
+                <textarea id="recipients" name="recipients" rows="2" placeholder=" " aria-describedby="recipient-help"></textarea>
+                <span>Recipient email addresses</span>
+              </label>
+              <p id="recipient-help" class="muted help">Separate addresses with commas or new lines.</p>
+              <div class="approval-actions">
+                <button class="primary magnetic" type="submit" value="approve">Approve and email</button>
+                <button class="secondary" type="submit" value="reject">Reject draft</button>
+              </div>
+              <p id="approval-message" class="message" aria-live="polite" hidden></p>
+            </form>
+          </section>
+          <section class="card reveal" aria-labelledby="delivery-title">
+            <h2 id="delivery-title">Email delivery</h2>
+            <p id="delivery-from" class="muted" hidden></p>
+            <p id="delivery-status" class="muted" aria-live="polite"></p>
+            <div id="delivery-links"></div>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </main>
 </body>
 </html>

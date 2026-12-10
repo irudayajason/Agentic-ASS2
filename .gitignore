@@ -5,3 +5,4 @@ __pycache__/
 data/
 .uv-cache/
 /StudyQuiz.zip
+.DS_Store

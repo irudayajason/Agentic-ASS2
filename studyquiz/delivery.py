@@ -22,15 +22,17 @@ logger = logging.getLogger(__name__)
 def message_for(row):
     job_id = row["id"]
     result = json.loads(row["result"])
-    recipient = os.environ["MAIL_TO"]
-    sender = os.environ["MAIL_FROM"]
+    recipient = row["recipient"] if "recipient" in row.keys() and row["recipient"] else os.environ["MAIL_TO"]
+    sender = row["sender"] if "sender" in row.keys() and row["sender"] else os.environ["MAIL_FROM"]
+    target_id = row["target_id"] if "target_id" in row.keys() else None
+    identifier = f"{job_id}.{target_id}" if target_id else job_id
     domain = sender.rsplit("@", 1)[1]
     message = EmailMessage()
     message["Subject"] = f"StudyQuiz {job_id}"
     message["From"] = sender
     message["To"] = recipient
     message["Date"] = formatdate(localtime=False)
-    message["Message-ID"] = f"<studyquiz.{job_id}@{domain}>"
+    message["Message-ID"] = f"<studyquiz.{identifier}@{domain}>"
     message["X-StudyQuiz-Draft"] = row["draft_digest"]
     message.set_content(render(result))
     return message
@@ -63,7 +65,8 @@ def matches(raw, expected):
     return (
         actual["Message-ID"] == expected["Message-ID"]
         and actual["Subject"] == expected["Subject"]
-        and str(expected["To"]).casefold() in recipients
+        and recipients == {str(expected["To"]).casefold()}
+        and str(actual["X-StudyQuiz-Draft"] or "").strip() == str(expected["X-StudyQuiz-Draft"]).strip()
         and plain is not None
         and plain.get_content().replace("\r\n", "\n") == expected.get_content()
     )
@@ -73,7 +76,8 @@ def mailpit_receipt(expected):
     base = os.environ["MAILPIT_URL"].rstrip("/")
     auth = (os.environ["MAILPIT_USER"], os.environ["MAILPIT_PASSWORD"]) if os.getenv("MAILPIT_USER") else None
     with httpx.Client(base_url=base, timeout=8, auth=auth) as client:
-        result = client.get("/api/v1/search", params={"query": str(expected["Subject"]).split()[-1]})
+        message_key = str(expected["Message-ID"]).strip("<>")
+        result = client.get("/api/v1/search", params={"query": f"message-id:{message_key}"})
         result.raise_for_status()
         for message in result.json().get("messages", []):
             message_id = quote(message["ID"], safe="")
@@ -103,40 +107,66 @@ def imap_receipt(expected):
     return None
 
 
-def check_pending():
+def receipt_checker(message):
     provider = os.getenv("RECEIPT_PROVIDER", "mailpit")
-    verifier = {"mailpit": mailpit_receipt, "imap": imap_receipt}[provider]
-    current = []
+    if provider == "mailpit":
+        return mailpit_receipt
+    if provider == "imap":
+        address = os.getenv("IMAP_RECEIPT_ADDRESS") or os.getenv("IMAP_USER") or os.getenv("MAIL_TO", "")
+        if address.strip().casefold() == str(message["To"]).casefold():
+            return imap_receipt
+        return None
+    raise ValueError("Invalid RECEIPT_PROVIDER.")
+
+
+def receipt_overdue(row):
+    started = row["delivery_started_at"]
+    return started and datetime.now(timezone.utc) - datetime.fromisoformat(started) > timedelta(minutes=15)
+
+
+def check_delivery(row):
+    job_id, state = row["id"], row["delivery_status"]
+
+    def transition(expected, next_state, receipt=None):
+        return storage.transition_delivery(job_id, expected, next_state, receipt, target_id=row["target_id"])
+
+    try:
+        message = message_for(row)
+        verifier = receipt_checker(message)
+        if state == "queued":
+            if not transition("queued", "submitting"):
+                return
+            try:
+                submit(message)
+            except Exception:
+                logger.exception("SMTP submission outcome uncertain for %s", job_id)
+                state = "uncertain" if verifier else "needs_delivery_review"
+            else:
+                state = "awaiting_receipt" if verifier else "sent_unverified"
+            if not transition("submitting", state):
+                return
+        elif verifier is None and state == "awaiting_receipt":
+            transition(state, "sent_unverified")
+            return
+
+        receipt = verifier(message) if verifier else None
+        if receipt:
+            transition(state, "verified", {
+                **receipt, "verified_at": storage.now(), "message_id": str(message["Message-ID"]),
+                "recipient": str(message["To"]), "draft_digest": row["draft_digest"],
+            })
+        elif receipt_overdue(row):
+            transition(state, "needs_delivery_review")
+    except Exception:
+        logger.exception("Could not verify inbox receipt for %s", job_id)
+        if receipt_overdue(row):
+            transition(state, "needs_delivery_review")
+
+
+def check_pending():
+    jobs = set()
     for row in storage.pending_deliveries():
-        job_id, state = row["id"], row["delivery_status"]
-        try:
-            message = message_for(row)
-            if state == "queued":
-                if not storage.transition_delivery(job_id, "queued", "submitting"):
-                    continue
-                try:
-                    submit(message)
-                except Exception:
-                    logger.exception("SMTP submission outcome uncertain for %s", job_id)
-                    state = "uncertain"
-                else:
-                    state = "awaiting_receipt"
-                storage.transition_delivery(job_id, "submitting", state)
-            receipt = verifier(message)
-            if receipt:
-                storage.transition_delivery(job_id, state, "verified", {
-                    **receipt, "verified_at": storage.now(), "message_id": str(message["Message-ID"]),
-                    "recipient": str(message["To"]), "draft_digest": row["draft_digest"],
-                })
-            elif row["delivery_started_at"]:
-                elapsed = datetime.now(timezone.utc) - datetime.fromisoformat(row["delivery_started_at"])
-                if elapsed > timedelta(minutes=15):
-                    storage.transition_delivery(job_id, state, "needs_delivery_review")
-        except Exception:
-            logger.exception("Could not verify inbox receipt for %s", job_id)
-            if row["delivery_started_at"]:
-                elapsed = datetime.now(timezone.utc) - datetime.fromisoformat(row["delivery_started_at"])
-                if elapsed > timedelta(minutes=15):
-                    storage.transition_delivery(job_id, state, "needs_delivery_review")
-        current.append({"id": job_id, "delivery_status": storage.read(job_id)["delivery_status"]})
-    return current
+        check_delivery(row)
+        jobs.add(row["id"])
+    return [{"id": job_id, "delivery_status": storage.read(job_id)["delivery_status"]}
+            for job_id in sorted(jobs)]

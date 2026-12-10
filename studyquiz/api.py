@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import storage
+from .agents import provider_issue
 from .browser import router
 from .delivery import check_pending
 from .graph import workflow
@@ -22,6 +23,10 @@ logger = logging.getLogger(__name__)
 
 
 def process_jobs(stop):
+    issue = provider_issue()
+    if issue:
+        logger.warning("%s Generation is paused.", issue)
+        return
     while not stop.is_set():
         request = storage.claim()
         if request is None:
@@ -97,6 +102,9 @@ def health():
 @app.post("/generate", status_code=202)
 def generate(request: Generation | StartGeneration, authorization: Auth = ""):
     authorize(authorization, "SUBMIT_TOKEN")
+    issue = provider_issue()
+    if issue:
+        raise HTTPException(503, issue)
     if isinstance(request, StartGeneration):
         job_id = str(request.upload_job_id)
         try:

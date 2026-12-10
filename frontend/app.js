@@ -9,7 +9,7 @@ const pending = new Set(["queued", "running"]);
 const ongoingDelivery = new Set(["queued", "submitting", "awaiting_receipt", "uncertain"]);
 const states = {
   running: ["In progress", "Generation has started."],
-  uploaded: ["Files saved", "The workflow is unavailable. Start generation when n8n is ready."],
+  uploaded: ["Files saved", "Start generation when the workflow is ready."],
   queued: ["Queued for generation", "This guide will start when the generation worker is free."],
   indexing: ["Reading course material", "Extracting text and finding source passages for your topic."],
   drafting: ["Drafting notes and quiz", "The Content Analyst and Quiz Creator are working from retrieved passages."],
@@ -79,8 +79,10 @@ async function refreshHistory() {
   const history = byId("history");
   try {
     const jobs = await api("/ui/jobs");
-    const rows = jobs.map((record) => {
+    const rows = jobs.map((record, index) => {
       const row = element("a", undefined, "history-row");
+      row.style.setProperty("--i", index);
+      row.style.setProperty("--status", statusColor(record));
       row.href = recordLink(record.id);
       row.dataset.job = record.id;
       if (record.id === currentId) row.setAttribute("aria-current", "page");
@@ -94,6 +96,13 @@ async function refreshHistory() {
   } catch {
     history.replaceChildren(element("p", "Recent guides could not be loaded.", "muted"));
   }
+}
+
+function statusColor(record) {
+  if (record.delivery_status === "verified" || record.status === "approved") return "var(--positive)";
+  if (["failed", "needs_evidence", "rejected"].includes(record.status)) return "var(--negative)";
+  if (record.status === "awaiting_teacher") return "var(--accent-2)";
+  return "var(--accent)";
 }
 
 function renderFiles() {
@@ -217,6 +226,7 @@ byId("sample").addEventListener("click", () => {
 function showTab(name, sourceId) {
   activeTab = name;
   for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.dataset.tab === name));
+  requestAnimationFrame(moveTabIndicator);
   const target = byId("sections");
   target.replaceChildren();
   const result = job?.result;
@@ -294,13 +304,41 @@ function renderStatus(record) {
     || ["Study guide", ""];
   const stateBox = element("div", undefined, "panel-state");
   if (["failed", "needs_evidence", "rejected"].includes(record.status)) stateBox.classList.add("error");
-  stateBox.append(element("strong", title), element("p", description, "muted"));
+  else if (pending.has(record.status)) stateBox.classList.add("busy");
+  else if (record.status === "approved") stateBox.classList.add("success");
+  renderPipeline(record);
+  const detail = record.status === "uploaded" ? settings.generation_issue || description : description;
+  stateBox.append(element("strong", title), element("p", detail, "muted"));
   for (const issue of record.result?.issues || []) stateBox.append(element("p", issue));
   for (const warning of record.result?.warnings || []) stateBox.append(element("p", warning));
   byId("job-status").replaceChildren(stateBox);
   const retry = byId("retry");
   retry.hidden = !["uploaded", "failed", "needs_evidence"].includes(record.status);
   retry.textContent = record.status === "uploaded" ? "Start generation" : "Retry with same files";
+}
+
+const stageOrder = ["indexing", "drafting", "reviewing", "awaiting_teacher", "approved"];
+function renderPipeline(record) {
+  const pipeline = byId("pipeline");
+  let stage = record.status === "running" ? record.phase || "indexing" : record.status;
+  if (stage === "revising") stage = "reviewing";
+  if (stage === "queued" || stage === "uploaded") stage = "indexing";
+  const failed = ["failed", "needs_evidence", "rejected"].includes(record.status);
+  let index = stageOrder.indexOf(stage);
+  if (failed) index = Math.max(stageOrder.indexOf(record.phase), record.result?.review_history?.length ? 2 : 0, 0);
+  const delivered = record.delivery_status === "verified";
+  if (index < 0) index = 0;
+  [...pipeline.querySelectorAll("li")].forEach((item, i) => {
+    const done = i < index || (delivered && i <= index);
+    item.classList.toggle("done", done);
+    const current = record.status !== "uploaded" && i === index && !done && !failed;
+    item.classList.toggle("current", current);
+    item.classList.toggle("error", failed && i === index);
+    if (current) item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
+  });
+  const progress = delivered ? 1 : index / (stageOrder.length - 1);
+  pipeline.style.setProperty("--progress", progress);
 }
 
 function renderApproval(record) {
@@ -318,24 +356,53 @@ function renderApproval(record) {
   }
 }
 
+function receiptDetails(receipt, label) {
+  const details = element("details");
+  details.append(element("summary", label),
+    element("p", `Message ID ${receipt.message_id}`),
+    element("p", `Verified ${new Date(receipt.verified_at).toLocaleString()}`));
+  return details;
+}
+
 function renderDelivery(record) {
   const status = byId("delivery-status");
+  const from = byId("delivery-from");
   const links = byId("delivery-links");
+  const deliveries = record.deliveries || [];
+  const sender = deliveries[0]?.sender || settings.sender;
+  from.hidden = !sender;
+  from.textContent = sender ? `From ${sender}${settings.mail_mode === "mailpit" ? " · Mailpit simulation" : ""}` : "";
   links.replaceChildren();
   status.classList.toggle("success-text", record.delivery_status === "verified");
   if (record.delivery_status === "verified") {
-    status.textContent = `Receipt verified in ${record.receipt.recipient}.`;
-    const details = element("details");
-    details.append(element("summary", "Receipt details"),
-      element("p", `Message ID ${record.receipt.message_id}`),
-      element("p", `Verified ${new Date(record.receipt.verified_at).toLocaleString()}`));
-    links.append(details);
+    status.textContent = deliveries.length > 1
+      ? `Inbox receipt verified for all ${deliveries.length} recipients.`
+      : `Inbox receipt verified for ${record.receipt.recipient}.`;
+    if (!deliveries.length) links.append(receiptDetails(record.receipt, "Receipt details"));
+  } else if (record.delivery_status === "sent_unverified") {
+    status.textContent = "SMTP accepted the email. Inbox verification is unavailable for some recipients.";
   } else if (record.delivery_status === "needs_delivery_review") {
-    status.textContent = "Receipt could not be verified. Check the test inbox and application logs.";
+    status.textContent = "Some deliveries need review. See the recipient statuses below.";
   } else if (ongoingDelivery.has(record.delivery_status)) {
-    status.textContent = "Delivery queued. The workflow checks the inbox every minute.";
+    status.textContent = "Delivery in progress. n8n checks the inbox every minute.";
   } else {
-    status.textContent = settings.recipient ? `After approval, email goes to ${settings.recipient}.` : "Email is sent after approval.";
+    status.textContent = "Choose recipients when approving the guide.";
+  }
+  if (deliveries.length) {
+    const list = element("ul", undefined, "recipient-deliveries");
+    const labels = {
+      queued: "Queued", submitting: "Sending", awaiting_receipt: "Waiting for inbox receipt",
+      uncertain: "Checking SMTP outcome", verified: "Inbox receipt verified",
+      sent_unverified: "SMTP accepted · inbox not verified", needs_delivery_review: "Delivery needs review",
+    };
+    for (const delivery of deliveries) {
+      const entry = element("li");
+      entry.append(element("strong", delivery.recipient),
+        element("p", labels[delivery.delivery_status] || delivery.delivery_status, "muted"));
+      if (delivery.receipt) entry.append(receiptDetails(delivery.receipt, "Receipt details"));
+      list.append(entry);
+    }
+    links.append(list);
   }
   if (record.status === "approved") {
     const download = element("a", "Download Markdown", "button secondary");
@@ -350,7 +417,8 @@ async function refreshJob(version = viewVersion) {
     const record = await api(`/ui/jobs/${encodeURIComponent(currentId)}`);
     if (version !== viewVersion) return;
     const changed = !job || job.status !== record.status || job.phase !== record.phase
-      || job.delivery_status !== record.delivery_status;
+      || job.delivery_status !== record.delivery_status
+      || JSON.stringify(job.deliveries) !== JSON.stringify(record.deliveries);
     const contentChanged = !job || job.status !== record.status;
     job = record;
     if (changed) {
@@ -387,10 +455,17 @@ async function navigate(id, push = true) {
   if (push) history.pushState(null, "", id ? recordLink(id) : "/");
   newView.hidden = Boolean(id);
   jobView.hidden = !id;
+  const shown = id ? jobView : newView;
+  shown.classList.remove("view-enter");
+  void shown.offsetWidth;
+  shown.classList.add("view-enter");
+  closeDrawer();
+  setNav(id ? null : "create");
   if (id) {
     byId("job-title").textContent = "Study guide";
     byId("job-status").replaceChildren(element("p", "Loading the study guide…", "muted"));
     byId("results").hidden = true;
+    byId("pipeline").style.setProperty("--progress", 0);
     byId("retry").hidden = true;
     byId("approval").hidden = true;
     byId("approval").reset();
@@ -450,6 +525,10 @@ byId("approval").addEventListener("submit", async (event) => {
     message("approval-message", "Enter your teacher name and access token.", true);
     return;
   }
+  const decision = event.submitter?.value || "reject";
+  const recipients = decision === "approve"
+    ? byId("recipients").value.split(/[,;\n]+/u).map((address) => address.trim()).filter(Boolean)
+    : [];
   const version = viewVersion;
   const controls = [...event.currentTarget.querySelectorAll("button")];
   for (const control of controls) control.disabled = true;
@@ -462,7 +541,8 @@ byId("approval").addEventListener("submit", async (event) => {
         draft_digest: job.draft_digest,
         teacher: name,
         comment: byId("comment").value,
-        decision: event.submitter?.value || "reject",
+        decision,
+        recipients,
       }),
     });
     if (version !== viewVersion) return;
@@ -476,13 +556,206 @@ byId("approval").addEventListener("submit", async (event) => {
   }
 });
 
-if (window.matchMedia("(max-width: 770px)").matches) byId("history-section").open = false;
 api("/ui/settings").then((values) => {
   settings = values;
+  byId("recipient-help").textContent = values.recipient
+    ? `Separate addresses with commas or new lines. Leave blank to use ${values.recipient}.`
+    : "Separate addresses with commas or new lines.";
+  byId("engine-label").textContent = values.provider;
+  byId("engine").hidden = !values.provider;
+  byId("engine").classList.toggle("setup-needed", Boolean(values.generation_issue));
+  message("generation-setup", values.generation_issue);
   if (values.inbox_url) {
     byId("inbox").href = values.inbox_url;
     byId("inbox").hidden = false;
+    requestAnimationFrame(() => setNav(currentNav));
   }
-  if (job) renderDelivery(job);
+  if (job) {
+    if (job.status === "uploaded") renderStatus(job);
+    renderDelivery(job);
+  }
 }).catch(() => {});
+
+/* ================= Motion & navigation ================= */
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const finePointer = window.matchMedia("(pointer: fine)").matches;
+const navBubble = document.querySelector(".nav-bubble");
+const navIndicator = document.querySelector(".nav-indicator");
+const drawer = byId("history-drawer");
+const scrim = byId("scrim");
+let currentNav = "create";
+
+function setNav(name) {
+  currentNav = name;
+  const target = name && navBubble.querySelector(`[data-nav="${name}"]:not([hidden])`);
+  for (const item of navBubble.querySelectorAll(".nav-item")) item.classList.toggle("is-active", item === target);
+  if (!target) {
+    navIndicator.style.opacity = "0";
+    return;
+  }
+  requestAnimationFrame(() => {
+    navIndicator.style.opacity = "1";
+    navIndicator.style.width = `${target.offsetWidth}px`;
+    navIndicator.style.transform = `translateX(${target.offsetLeft}px)`;
+  });
+}
+
+function openDrawer() {
+  drawer.classList.add("open");
+  drawer.inert = false;
+  drawer.setAttribute("aria-hidden", "false");
+  scrim.hidden = false;
+  byId("open-history").setAttribute("aria-expanded", "true");
+  setNav("guides");
+  refreshHistory();
+  byId("close-history").focus();
+}
+
+function closeDrawer() {
+  if (!drawer.classList.contains("open")) return;
+  if (drawer.contains(document.activeElement)) byId("open-history").focus();
+  drawer.classList.remove("open");
+  drawer.inert = true;
+  drawer.setAttribute("aria-hidden", "true");
+  scrim.hidden = true;
+  byId("open-history").setAttribute("aria-expanded", "false");
+  setNav(currentId ? null : "create");
+}
+
+byId("open-history").addEventListener("click", () => (drawer.classList.contains("open") ? closeDrawer() : openDrawer()));
+byId("close-history").addEventListener("click", closeDrawer);
+scrim.addEventListener("click", closeDrawer);
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeDrawer(); });
+byId("brand").addEventListener("click", (event) => {
+  if (event.metaKey || event.ctrlKey) return;
+  event.preventDefault();
+  navigate(null);
+});
+window.addEventListener("resize", () => { setNav(currentNav); moveTabIndicator(); });
+
+// Theme toggle
+byId("theme-toggle").addEventListener("click", () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === "dark"
+    : window.matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = dark ? "light" : "dark";
+  try { localStorage.setItem("sq-theme", root.dataset.theme); } catch { /* storage unavailable */ }
+});
+
+// Sliding tab indicator
+function moveTabIndicator() {
+  const indicator = document.querySelector(".tab-indicator");
+  const active = tabs.find((tab) => tab.getAttribute("aria-pressed") === "true");
+  if (!indicator || !active || !active.offsetWidth) return;
+  indicator.style.width = `${active.offsetWidth}px`;
+  indicator.style.transform = `translateX(${active.offsetLeft - 4}px)`;
+}
+new ResizeObserver(moveTabIndicator).observe(byId("results"));
+
+// Question stepper
+for (const button of document.querySelectorAll(".step-btn")) {
+  button.addEventListener("click", () => {
+    const input = byId("question-count");
+    const next = Math.min(10, Math.max(1, Number(input.value || 3) + Number(button.dataset.step)));
+    input.value = next;
+    input.classList.remove("bump");
+    void input.offsetWidth;
+    input.classList.add("bump");
+  });
+}
+
+// Kinetic headline: split into per-letter spans
+for (const heading of document.querySelectorAll("[data-kinetic]")) {
+  const words = heading.textContent.trim().split(/\s+/);
+  heading.setAttribute("aria-label", heading.textContent.trim());
+  heading.textContent = "";
+  let d = 0;
+  words.forEach((word, w) => {
+    const mask = element("span", undefined, "word-mask");
+    mask.setAttribute("aria-hidden", "true");
+    const wordNode = element("span", undefined, "word");
+    const accent = w >= words.length - 2;
+    for (const char of word) {
+      const ch = element("span", char, accent ? "ch accent" : "ch");
+      ch.style.setProperty("--d", d++);
+      wordNode.append(ch);
+    }
+    mask.append(wordNode);
+    heading.append(mask, w < words.length - 1 ? " " : "");
+  });
+}
+
+// Staggered reveal
+function revealAll(root = document) {
+  const items = [...root.querySelectorAll(".reveal:not(.in)")];
+  items.forEach((item, i) => item.style.setProperty("--r", i));
+  if (reduceMotion || !("IntersectionObserver" in window)) {
+    items.forEach((item) => item.classList.add("in"));
+    return;
+  }
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        entry.target.classList.add("in");
+        observer.unobserve(entry.target);
+      }
+    }
+  }, { threshold: 0.08 });
+  items.forEach((item) => observer.observe(item));
+}
+revealAll();
+new MutationObserver(() => revealAll()).observe(jobView, { attributes: true, attributeFilter: ["hidden"] });
+
+// Ripple on every button press
+document.addEventListener("pointerdown", (event) => {
+  const button = event.target.closest("button, .button, .nav-item");
+  if (!button || reduceMotion) return;
+  const rect = button.getBoundingClientRect();
+  const dot = element("span", undefined, "ripple");
+  dot.style.left = `${event.clientX - rect.left}px`;
+  dot.style.top = `${event.clientY - rect.top}px`;
+  button.append(dot);
+  dot.addEventListener("animationend", () => dot.remove());
+});
+
+if (finePointer && !reduceMotion) {
+  // Cursor glow
+  const glow = document.querySelector(".cursor-glow");
+  let gx = innerWidth / 2, gy = innerHeight / 2, tx = gx, ty = gy;
+  document.body.classList.add("has-pointer");
+  window.addEventListener("pointermove", (event) => { tx = event.clientX; ty = event.clientY; });
+  (function follow() {
+    gx += (tx - gx) * 0.12;
+    gy += (ty - gy) * 0.12;
+    glow.style.transform = `translate(${gx}px, ${gy}px)`;
+    requestAnimationFrame(follow);
+  })();
+
+  // Magnetic buttons
+  for (const button of document.querySelectorAll(".magnetic")) {
+    button.addEventListener("pointermove", (event) => {
+      const rect = button.getBoundingClientRect();
+      const x = event.clientX - rect.left - rect.width / 2;
+      const y = event.clientY - rect.top - rect.height / 2;
+      button.style.transform = `translate(${x * 0.22}px, ${y * 0.32}px)`;
+    });
+    button.addEventListener("pointerleave", () => { button.style.transform = ""; });
+  }
+
+  // 3D tilt cards with spotlight
+  for (const card of document.querySelectorAll(".tilt")) {
+    card.addEventListener("pointermove", (event) => {
+      if (!card.classList.contains("in")) return;
+      const rect = card.getBoundingClientRect();
+      const px = (event.clientX - rect.left) / rect.width;
+      const py = (event.clientY - rect.top) / rect.height;
+      card.style.setProperty("--mx", `${px * 100}%`);
+      card.style.setProperty("--my", `${py * 100}%`);
+      card.style.transform = `perspective(1100px) rotateX(${(0.5 - py) * 4}deg) rotateY(${(px - 0.5) * 5}deg)`;
+    });
+    card.addEventListener("pointerleave", () => { card.style.transform = ""; });
+  }
+}
+
+setNav(new URLSearchParams(location.search).get("job") ? null : "create");
 navigate(new URLSearchParams(location.search).get("job"), false);

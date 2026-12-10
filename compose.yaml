@@ -3,9 +3,11 @@ x-python-service: &python-service
   build: .
   restart: unless-stopped
   environment: &llm-settings
-    LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
-    LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
-    LLM_API_KEY: ${LLM_API_KEY:-ollama}
+    LLM_MODEL: ${LLM_MODEL:-sarvam-105b}
+    LLM_BASE_URL: ${LLM_BASE_URL:-https://api.sarvam.ai/v2}
+    LLM_API_KEY: ${LLM_API_KEY:-${SARVAM_API_KEY:-}}
+    LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
+    LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-4096}
     A2A_URL: http://reviewer:8001
   extra_hosts:
     - host.docker.internal:host-gateway
@@ -35,6 +37,7 @@ services:
       IMAP_HOST: ${IMAP_HOST:-}
       IMAP_PORT: ${IMAP_PORT:-993}
       IMAP_USER: ${IMAP_USER:-}
+      IMAP_RECEIPT_ADDRESS: ${IMAP_RECEIPT_ADDRESS:-}
       IMAP_PASSWORD: ${IMAP_PASSWORD:-}
       IMAP_MAILBOX: ${IMAP_MAILBOX:-INBOX}
     ports:

@@ -16,7 +16,10 @@ class BrowserUploadTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         path = self.directory.name
-        settings = patch.dict(os.environ, {"STUDY_DB": f"{path}/db.sqlite", "STUDY_UPLOADS": f"{path}/uploads"})
+        settings = patch.dict(os.environ, {
+            "STUDY_DB": f"{path}/db.sqlite", "STUDY_UPLOADS": f"{path}/uploads",
+            "LLM_BASE_URL": "http://localhost:11434/v1", "LLM_API_KEY": "ollama",
+        })
         settings.start()
         self.addCleanup(settings.stop)
         storage.initialize()
