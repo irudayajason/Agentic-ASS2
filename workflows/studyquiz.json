@@ -1,0 +1,353 @@
+{
+  "id": "StudyQuizFlow001",
+  "name": "StudyQuiz | Generate, approve, deliver",
+  "nodes": [
+    {
+      "name": "Submit course files",
+      "id": "ae543325-cd1b-562c-a858-5f937e2e094c",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "study-generate",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "6417eb67-fc96-58d2-a64d-4762952115eb"
+    },
+    {
+      "name": "Submit course files in app",
+      "id": "62e6efc1-1a3f-5c40-a007-f133acc67647",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://app:8000/generate",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $json.headers.authorization || '' }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}"
+      }
+    },
+    {
+      "name": "Return generate result",
+      "id": "0a02973d-de86-5d33-99db-91e172b4e97f",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      }
+    },
+    {
+      "name": "Read job and evidence",
+      "id": "2584b0f1-3b9f-5950-8de8-17cc20a23901",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        240
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "study-status",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "12badab9-72b2-5b6b-a46e-a43f96a107eb"
+    },
+    {
+      "name": "Read job and evidence in app",
+      "id": "4a0fd2a5-6189-53d1-b034-cc91ae1b7b28",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://app:8000/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $json.headers.authorization || '' }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "job_id",
+              "value": "={{ $json.body.job_id }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Return status result",
+      "id": "761eeaaa-64c6-55d8-a73a-70c43ec1ddb4",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        520,
+        240
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      }
+    },
+    {
+      "name": "Record teacher decision",
+      "id": "45b4c83e-7c1e-54b5-81e8-13d96424db0b",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        480
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "study-decision",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "1a272aac-275c-5d4e-8f53-41f072f48b4f"
+    },
+    {
+      "name": "Record teacher decision in app",
+      "id": "d4374f35-8d9d-521a-8ded-392fdc07db64",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        480
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://app:8000/decision",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $json.headers.authorization || '' }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}"
+      }
+    },
+    {
+      "name": "Return decision result",
+      "id": "05b92176-249e-5ce9-9eff-c0b757ee36db",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        520,
+        480
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      }
+    },
+    {
+      "name": "Every minute",
+      "id": "f1341143-bd56-5e6d-9436-e9ab4151b7ef",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        720
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Send approved email and verify inbox",
+      "id": "2d06266d-c02d-5eab-8460-e3f7a6f2944c",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        720
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://app:8000/automation/deliver",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.AUTOMATION_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 55000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Submit course files": {
+      "main": [
+        [
+          {
+            "node": "Submit course files in app",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Submit course files in app": {
+      "main": [
+        [
+          {
+            "node": "Return generate result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read job and evidence": {
+      "main": [
+        [
+          {
+            "node": "Read job and evidence in app",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read job and evidence in app": {
+      "main": [
+        [
+          {
+            "node": "Return status result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record teacher decision": {
+      "main": [
+        [
+          {
+            "node": "Record teacher decision in app",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record teacher decision in app": {
+      "main": [
+        [
+          {
+            "node": "Return decision result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "Send approved email and verify inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveManualExecutions": false
+  }
+}

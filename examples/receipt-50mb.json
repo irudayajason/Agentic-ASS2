@@ -1,0 +1,16 @@
+{
+  "draft_digest": "675950118916f3ed1c8445a6e93b3a0bf7e2e82a9c63afe08b440c5cd9102d2a",
+  "inbox_id": "4F1HP1KOmo9cJVBcgjR9AM",
+  "message_id": "<studyquiz.33fa590d-e164-40f0-ba1b-072178496afe@example.test>",
+  "provider": "mailpit",
+  "received_at": "2026-12-10T05:04:26.196Z",
+  "recipient": "teacher-test@example.test",
+  "verified_at": "2026-12-10T05:04:26.238676+00:00",
+  "job_id": "33fa590d-e164-40f0-ba1b-072178496afe",
+  "status": "verified",
+  "approval": "test-only local QA",
+  "pdf_bytes": 50000000,
+  "oversize_pdf_rejected_bytes": 50000001,
+  "review_transport": "A2A JSON-RPC 0.3",
+  "received_mime_sha256": "56ede1a5efe95689bc4c275b075ad05a7a9ad0435594659c11a45a5f9926cd41"
+}

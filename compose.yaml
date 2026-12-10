@@ -1,0 +1,89 @@
+x-python-service: &python-service
+  image: studyquiz-app:local
+  build: .
+  restart: unless-stopped
+  environment: &llm-settings
+    LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
+    LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+    LLM_API_KEY: ${LLM_API_KEY:-ollama}
+    A2A_URL: http://reviewer:8001
+  extra_hosts:
+    - host.docker.internal:host-gateway
+
+services:
+  app:
+    <<: *python-service
+    command: [uvicorn, studyquiz.api:app, --host, 0.0.0.0, --port, "8000"]
+    environment:
+      <<: *llm-settings
+      STUDY_DB: /data/studyquiz.sqlite3
+      STUDY_UPLOADS: /data/uploads
+      STUDYQUIZ_N8N_URL: http://n8n:5678
+      STUDYQUIZ_INBOX_URL: http://localhost:${MAILPIT_HOST_PORT:-8025}
+      SUBMIT_TOKEN: ${SUBMIT_TOKEN:?Set SUBMIT_TOKEN in .env}
+      TEACHER_TOKEN: ${TEACHER_TOKEN:?Set TEACHER_TOKEN in .env}
+      AUTOMATION_TOKEN: ${AUTOMATION_TOKEN:?Set AUTOMATION_TOKEN in .env}
+      MAIL_FROM: ${MAIL_FROM:-studyquiz@example.test}
+      MAIL_TO: ${MAIL_TO:-teacher-test@example.test}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_SECURITY: ${SMTP_SECURITY:-plain}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      RECEIPT_PROVIDER: ${RECEIPT_PROVIDER:-mailpit}
+      MAILPIT_URL: ${MAILPIT_URL:-http://mailpit:8025}
+      IMAP_HOST: ${IMAP_HOST:-}
+      IMAP_PORT: ${IMAP_PORT:-993}
+      IMAP_USER: ${IMAP_USER:-}
+      IMAP_PASSWORD: ${IMAP_PASSWORD:-}
+      IMAP_MAILBOX: ${IMAP_MAILBOX:-INBOX}
+    ports:
+      - "127.0.0.1:${STUDYQUIZ_WEB_PORT:-8501}:8000"
+    volumes:
+      - study_data:/data
+    depends_on:
+      - reviewer
+      - mailpit
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  reviewer:
+    <<: *python-service
+    command: [uvicorn, studyquiz.specialist:app, --host, 0.0.0.0, --port, "8001"]
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.50.8
+    restart: unless-stopped
+    environment:
+      AUTOMATION_TOKEN: ${AUTOMATION_TOKEN:?Set AUTOMATION_TOKEN in .env}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      N8N_SECURE_COOKIE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_PAYLOAD_SIZE_MAX: "16"
+      EXECUTIONS_DATA_SAVE_ON_ERROR: none
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+    ports:
+      - "127.0.0.1:${N8N_HOST_PORT:-5678}:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflows:/workflows:ro
+    entrypoint: ["/bin/sh", "/workflows/start-n8n.sh"]
+    depends_on:
+      app:
+        condition: service_healthy
+  mailpit:
+    image: axllent/mailpit:v1.30
+    restart: unless-stopped
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    ports:
+      - "127.0.0.1:${MAILPIT_HOST_PORT:-8025}:8025"
+    volumes:
+      - mail_data:/data
+
+volumes:
+  study_data:
+  n8n_data:
+  mail_data:

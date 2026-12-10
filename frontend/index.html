@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Generate and review cited study guides and quizzes.">
+  <title>StudyQuiz</title>
+  <link rel="icon" href="/assets/studyquiz.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <a href="/" class="brand"><span class="brand-mark" aria-hidden="true"></span>StudyQuiz</a>
+    <a class="button secondary" id="inbox" hidden target="_blank" rel="noopener">Test inbox ↗</a>
+  </header>
+  <div class="frame">
+    <aside aria-label="Workspace">
+      <a href="/" class="new-link" id="new-study">＋ New study guide</a>
+      <details id="history-section" open>
+        <summary>Recent guides</summary>
+        <nav id="history" aria-label="Recent guides"><p class="muted">Loading guides…</p></nav>
+      </details>
+    </aside>
+    <main class="sheet" id="content">
+      <div id="workspace">
+        <header class="page-header">
+          <h1>New study guide</h1>
+          <p>Turn course material into cited notes and a short-answer quiz.</p>
+        </header>
+        <div class="workspace-grid">
+          <form id="generate">
+            <section aria-labelledby="source-title">
+              <h2 id="source-title">Course material</h2>
+              <label for="files" class="drop" id="dropzone">
+                <span class="upload-arrow" aria-hidden="true">↑</span>
+                <strong>Drop your files here or <span class="text-link">browse files</span></strong>
+                <span class="muted" id="file-help">PDF, Markdown or text · 50 MB per file · 100 MB total</span>
+                <input id="files" name="files" type="file" accept=".pdf,.md,.txt" multiple aria-describedby="file-help">
+              </label>
+              <ul id="file-list" class="file-list" aria-label="Selected files"></ul>
+            </section>
+            <section aria-labelledby="quiz-title" class="quiz-setup">
+              <h2 id="quiz-title">Quiz settings</h2>
+              <div class="form-row">
+                <label for="topic">Topic
+                  <input id="topic" name="topic" placeholder="e.g. Plant transport" maxlength="600" required>
+                </label>
+                <label for="question-count">Questions
+                  <input id="question-count" name="question_count" type="number" value="3" min="1" max="10" required>
+                </label>
+              </div>
+            </section>
+            <p class="message" id="submit-message" aria-live="polite" hidden></p>
+            <div class="form-actions">
+              <button class="primary" id="generate-button" type="submit">Generate study guide <span aria-hidden="true">→</span></button>
+            </div>
+          </form>
+          <div class="guide-rail">
+            <section class="example" aria-labelledby="example-title">
+              <h2 id="example-title">Try a course example</h2>
+              <div class="example-paper">
+                <div class="paper-heading"><span class="paper-mark" aria-hidden="true"></span>Plant transport</div>
+                <p>Water and minerals move through the xylem. Phloem carries sugars from sources to sinks.</p>
+                <span class="citation">plant-transport.md · Xylem and Phloem</span>
+              </div>
+              <button type="button" class="secondary" id="sample">Generate sample quiz <span aria-hidden="true">↗</span></button>
+            </section>
+            <section class="workflow-summary" aria-labelledby="flow-title">
+              <h2 id="flow-title">From upload to inbox</h2>
+              <ol>
+                <li>Find passages in your course files</li>
+                <li>Draft and verify notes and answers</li>
+                <li>Review and approve the exact draft</li>
+                <li>Send by email and verify receipt</li>
+              </ol>
+            </section>
+          </div>
+        </div>
+      </div>
+      <div id="job-view" hidden>
+        <header class="page-header job-header">
+          <div><a class="back-link" id="back" href="/">← New study guide</a><h1 id="job-title">Study guide</h1></div>
+          <button type="button" id="copy-link" class="secondary">Copy job link</button>
+        </header>
+        <p id="job-message" class="message" aria-live="polite" hidden></p>
+        <div class="job-grid">
+          <section class="job-content" aria-label="Study guide">
+            <div id="job-status" aria-live="polite"></div>
+            <button type="button" class="secondary" id="retry" hidden>Start generation</button>
+            <div id="results" hidden>
+              <nav class="tabs" aria-label="Guide sections">
+                <button type="button" data-tab="guide" aria-pressed="true">Study guide</button>
+                <button type="button" data-tab="sources" aria-pressed="false">Sources</button>
+                <button type="button" data-tab="review" aria-pressed="false">Accuracy review</button>
+              </nav>
+              <div id="sections"></div>
+            </div>
+          </section>
+          <aside class="job-rail" aria-label="Review and delivery">
+            <section aria-labelledby="approval-title">
+              <h2 id="approval-title">Teacher review</h2>
+              <p id="approval-status" class="muted"></p>
+              <form id="approval" hidden>
+                <label for="teacher">Teacher name
+                  <input id="teacher" name="teacher" maxlength="100" autocomplete="name" required>
+                </label>
+                <label for="token">Teacher access token
+                  <input id="token" type="password" autocomplete="off" required aria-describedby="token-help">
+                </label>
+                <p id="token-help" class="muted help">Use the value of <code>TEACHER_TOKEN</code> from your local <code>.env</code>.</p>
+                <label for="comment">Comment <span class="muted">(optional)</span>
+                  <textarea id="comment" name="comment" rows="2" maxlength="1000"></textarea>
+                </label>
+                <div class="approval-actions">
+                  <button class="primary" type="submit" value="approve">Approve and email</button>
+                  <button class="secondary" type="submit" value="reject">Reject draft</button>
+                </div>
+                <p id="approval-message" class="message" aria-live="polite" hidden></p>
+              </form>
+            </section>
+            <section aria-labelledby="delivery-title">
+              <h2 id="delivery-title">Email delivery</h2>
+              <p id="delivery-status" class="muted" aria-live="polite"></p>
+              <div id="delivery-links"></div>
+            </section>
+          </aside>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
